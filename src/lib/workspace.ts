@@ -1,11 +1,34 @@
 import type { Workspace } from './types'
 
+export function isFolderInTrash(workspace: Workspace, folderId: string | null): boolean {
+  const visited = new Set<string>()
+  let currentId = folderId
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId)
+    const folder = workspace.folders.find((candidate) => candidate.id === currentId)
+    if (!folder) return false
+    if (folder.trashedAt) return true
+    currentId = folder.parentId
+  }
+  return false
+}
+
+export function activeNotes(workspace: Workspace) {
+  return workspace.notes.filter(
+    (note) => !note.trashedAt && !isFolderInTrash(workspace, note.folderId),
+  )
+}
+
+export function activeFolders(workspace: Workspace) {
+  return workspace.folders.filter((folder) => !isFolderInTrash(workspace, folder.id))
+}
+
 export function sortedFolders(workspace: Workspace) {
-  return [...workspace.folders].sort((a, b) => a.name.localeCompare(b.name))
+  return activeFolders(workspace).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export function sortedNotes(workspace: Workspace, folderId?: string | null) {
-  return [...workspace.notes]
+  return activeNotes(workspace)
     .filter((note) => folderId === undefined || note.folderId === folderId)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }

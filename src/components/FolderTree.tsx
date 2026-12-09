@@ -1,5 +1,6 @@
 import { ChevronRight, Folder, FolderPlus, MoreHorizontal } from 'lucide-react'
 import type { Folder as FolderType, Workspace } from '../lib/types'
+import { activeFolders, activeNotes } from '../lib/workspace'
 
 interface FolderTreeProps {
   workspace: Workspace
@@ -20,11 +21,14 @@ export function FolderTree({
   onAddChild,
   onDelete,
 }: FolderTreeProps) {
+  const folders = activeFolders(workspace)
+  const notes = activeNotes(workspace)
+
   function renderFolder(folder: FolderType, depth = 0) {
-    const children = workspace.folders
+    const children = folders
       .filter((candidate) => candidate.parentId === folder.id)
       .sort((a, b) => a.name.localeCompare(b.name))
-    const count = workspace.notes.filter((note) => note.folderId === folder.id).length
+    const count = notes.filter((note) => note.folderId === folder.id).length
     const expanded = expandedIds.has(folder.id)
 
     return (
@@ -53,7 +57,7 @@ export function FolderTree({
     )
   }
 
-  const roots = workspace.folders
+  const roots = folders
     .filter((folder) => folder.parentId === null)
     .sort((a, b) => a.name.localeCompare(b.name))
 
@@ -65,7 +69,7 @@ export function FolderTree({
       >
         <span className="all-notes-icon" />
         All notes
-        <small>{workspace.notes.length}</small>
+        <small>{notes.length}</small>
       </button>
       {roots.map((folder) => renderFolder(folder))}
       <button

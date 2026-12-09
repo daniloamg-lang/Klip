@@ -311,6 +311,63 @@ button {
   backdrop-filter: blur(5px);
 }
 
+.app-alert-backdrop {
+  position: fixed;
+  z-index: 200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 13, 10, 0.58);
+  backdrop-filter: blur(6px);
+}
+
+.app-alert {
+  width: min(410px, 100%);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 35px 100px rgba(0, 0, 0, 0.38);
+  text-align: center;
+}
+
+.app-alert-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 16px;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.app-alert-icon.destructive {
+  color: #aa493a;
+  background: color-mix(in srgb, #aa493a 12%, transparent);
+}
+
+.app-alert h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 25px;
+  font-weight: 500;
+}
+
+.app-alert p {
+  margin: 10px 0 24px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.app-alert-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .folder-dialog {
   position: relative;
   width: min(400px, 100%);
@@ -1006,6 +1063,12 @@ kbd {
   background: var(--surface-3);
 }
 
+.rail-icon-button small {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 9px;
+}
+
 .save-indicator {
   display: flex;
   align-items: center;
@@ -1120,6 +1183,45 @@ kbd {
 
 .note-list-item.active {
   background: var(--accent-soft);
+}
+
+.trash-list-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 11px;
+  border-radius: 10px;
+}
+
+.trash-list-item:hover {
+  background: var(--surface-2);
+}
+
+.trash-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+}
+
+.trash-actions button {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.trash-actions button:hover {
+  color: var(--ink);
+  background: var(--surface-3);
+}
+
+.trash-actions button:last-child:hover {
+  color: #bd4e3d;
+  background: color-mix(in srgb, #bd4e3d 10%, transparent);
 }
 
 .note-list-icon {
@@ -1803,6 +1905,15 @@ kbd {
   text-align: center;
 }
 
+.trash-empty-state {
+  min-height: 100%;
+}
+
+.rail-icon-button.selected {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .workspace-empty .empty-mark {
   display: grid;
   width: 70px;
@@ -2081,6 +2192,7 @@ kbd {
   .workspace-rail .rail-label,
   .workspace-rail .folder-tree,
   .workspace-rail .rail-icon-button span,
+  .workspace-rail .rail-icon-button small,
   .workspace-rail .save-indicator {
     display: none;
   }
@@ -2139,6 +2251,7 @@ kbd {
   .workspace-rail .rail-label,
   .workspace-rail .folder-tree,
   .workspace-rail .rail-icon-button span,
+  .workspace-rail .rail-icon-button small,
   .workspace-rail .save-indicator,
   .workspace-rail .rail-close {
     display: initial;
@@ -2149,6 +2262,10 @@ kbd {
   .workspace-rail .rail-icon-button {
     justify-content: flex-start;
     padding-inline: 11px;
+  }
+
+  .workspace-rail .rail-icon-button small {
+    display: initial;
   }
 
   .workspace-rail .save-indicator {

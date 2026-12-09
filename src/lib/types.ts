@@ -13,6 +13,7 @@ export interface Note {
   tags: string[]
   createdAt: string
   updatedAt: string
+  trashedAt?: string
   revisions?: NoteRevision[]
 }
 
@@ -21,6 +22,7 @@ export interface Folder {
   name: string
   parentId: string | null
   createdAt: string
+  trashedAt?: string
 }
 
 export interface Workspace {

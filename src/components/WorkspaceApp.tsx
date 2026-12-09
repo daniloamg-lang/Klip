@@ -32,11 +32,13 @@ import {
   Strikethrough,
   Sun,
   Trash2,
+  RotateCcw,
   Underline,
   Undo2,
   X,
 } from 'lucide-react'
 import { Brand } from './Brand'
+import { useAppAlert } from './AppAlertContext'
 import { FolderTree } from './FolderTree'
 import { FolderDialog } from './FolderDialog'
 import { HistoryDialog } from './HistoryDialog'
@@ -58,7 +60,7 @@ import {
 } from '../lib/links'
 import { useTheme } from '../lib/theme'
 import { decryptCloudWorkspace, replaceVault, saveVault, sealWorkspace } from '../lib/vault'
-import { sortedNotes, uniqueTitle } from '../lib/workspace'
+import { activeFolders, activeNotes, isFolderInTrash, sortedNotes, uniqueTitle } from '../lib/workspace'
 import { restoredFromRevision, withRevision } from '../lib/history'
 import { useAppBackNavigation } from '../lib/app-back-navigation'
 import {
@@ -77,7 +79,7 @@ interface WorkspaceAppProps {
   onLock: () => void
 }
 
-type MainView = 'note' | 'graph'
+type MainView = 'note' | 'graph' | 'trash'
 type EditorMode = 'write' | 'read'
 const markdownSanitizeSchema = {
   ...defaultSchema,
@@ -209,7 +211,8 @@ export function WorkspaceApp({
   onLock,
 }: WorkspaceAppProps) {
   const [workspace, setWorkspaceState] = useState(initialWorkspace)
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(initialWorkspace.notes[0]?.id ?? null)
+  const { confirm } = useAppAlert()
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(activeNotes(initialWorkspace)[0]?.id ?? null)
   const [noteNavigationHistory, setNoteNavigationHistory] = useState<string[]>([])
   const [selectedFolderId, setSelectedFolderId] = useState<string | null | undefined>(undefined)
   const [expandedIds, setExpandedIds] = useState(new Set<string>())
@@ -289,6 +292,10 @@ export function WorkspaceApp({
         setSidebarOpen(false)
         return true
       }
+      if (mainView === 'trash') {
+        setMainView('note')
+        return true
+      }
       if (mainView === 'graph') {
         setMainView('note')
         return true
@@ -312,7 +319,21 @@ export function WorkspaceApp({
     setWorkspaceState(next)
   }
 
-  const activeNote = workspace.notes.find((note) => note.id === activeNoteId) ?? null
+  const liveNotes = activeNotes(workspace)
+  const liveFolders = activeFolders(workspace)
+  const trashedNotes = workspace.notes
+    .filter((note) => note.trashedAt)
+    .sort((a, b) => (b.trashedAt ?? '').localeCompare(a.trashedAt ?? ''))
+  const trashedFolders = workspace.folders
+    .filter((folder) => folder.trashedAt)
+    .sort((a, b) => (b.trashedAt ?? '').localeCompare(a.trashedAt ?? ''))
+  const normalizedTrashSearch = search.trim().toLocaleLowerCase()
+  const visibleTrashedFolders = trashedFolders.filter((folder) =>
+    folder.name.toLocaleLowerCase().includes(normalizedTrashSearch))
+  const visibleTrashedNotes = trashedNotes.filter((note) =>
+    `${note.title}\n${note.content}`.toLocaleLowerCase().includes(normalizedTrashSearch))
+  const trashCount = trashedNotes.length + trashedFolders.length
+  const activeNote = liveNotes.find((note) => note.id === activeNoteId) ?? null
   const visibleNotes = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase()
     return sortedNotes(workspace, selectedFolderId).filter((note) => {
@@ -322,13 +343,13 @@ export function WorkspaceApp({
         .includes(normalized)
     })
   }, [workspace, selectedFolderId, search])
-  const backlinks = activeNote ? incomingNotes(activeNote, workspace.notes) : []
-  const outgoing = activeNote ? outgoingNotes(activeNote, workspace.notes) : []
+  const backlinks = activeNote ? incomingNotes(activeNote, liveNotes) : []
+  const outgoing = activeNote ? outgoingNotes(activeNote, liveNotes) : []
   const currentWikiQuery = activeNote ? wikiQuery(activeNote.content, cursorPosition) : null
   const currentWikiLabel = activeNote ? wikiLinkLabel(activeNote.content, cursorPosition).trim() : ''
   const effectiveWikiQuery = pageSearch.trim().toLocaleLowerCase()
   const suggestions = activeNote && currentWikiQuery !== null
-    ? workspace.notes.filter(
+    ? liveNotes.filter(
       (note) =>
         note.id !== activeNote.id &&
         `${note.title}\n${folderPath(note.folderId, workspace.folders)}`
@@ -435,9 +456,9 @@ export function WorkspaceApp({
         skipNextSave.current = true
         setWorkspaceState(nextWorkspace)
         setActiveNoteId((current) =>
-          nextWorkspace.notes.some((note) => note.id === current)
+          activeNotes(nextWorkspace).some((note) => note.id === current)
             ? current
-            : nextWorkspace.notes[0]?.id ?? null,
+            : activeNotes(nextWorkspace)[0]?.id ?? null,
         )
         setSaveError('')
       } catch (caught) {
@@ -495,7 +516,7 @@ export function WorkspaceApp({
   function addNote() {
     const note = createNote(
       selectedFolderId === undefined ? null : selectedFolderId,
-      uniqueTitle('Untitled note', workspace.notes.map((item) => item.title)),
+      uniqueTitle('Untitled note', liveNotes.map((item) => item.title)),
     )
     setWorkspace((current) => ({ ...current, notes: [note, ...current.notes] }))
     setActiveNoteId(note.id)
@@ -524,10 +545,21 @@ export function WorkspaceApp({
     }))
   }
 
-  function removeNote() {
-    if (!activeNote || !window.confirm(`Delete “${activeNote.title || 'Untitled note'}”? This cannot be undone.`)) return
-    const remaining = workspace.notes.filter((note) => note.id !== activeNote.id)
-    setWorkspace((current) => ({ ...current, notes: remaining }))
+  async function removeNote() {
+    if (!activeNote) return
+    const confirmed = await confirm({
+      title: 'Move note to trash?',
+      message: `“${activeNote.title || 'Untitled note'}” will stay in Trash until you restore or permanently delete it.`,
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    })
+    if (!confirmed) return
+    const remaining = liveNotes.filter((note) => note.id !== activeNote.id)
+    updateNote(activeNote.id, (note) => ({
+      ...note,
+      trashedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }))
     setActiveNoteId(remaining[0]?.id ?? null)
   }
 
@@ -545,20 +577,120 @@ export function WorkspaceApp({
     setSidebarOpen(false)
   }
 
-  function removeFolder(folder: Folder) {
-    if (!window.confirm(`Delete “${folder.name}”? Notes and subfolders will move to the parent level.`)) return
+  async function removeFolder(folder: Folder) {
+    const confirmed = await confirm({
+      title: 'Move folder to trash?',
+      message: `“${folder.name}” and everything inside it will stay in Trash until you restore or permanently delete the folder.`,
+      confirmLabel: 'Move to Trash',
+      destructive: true,
+    })
+    if (!confirmed) return
     setWorkspace((current) => ({
       ...current,
       folders: current.folders
-        .filter((candidate) => candidate.id !== folder.id)
-        .map((candidate) => candidate.parentId === folder.id
-          ? { ...candidate, parentId: folder.parentId }
+        .map((candidate) => candidate.id === folder.id
+          ? { ...candidate, trashedAt: new Date().toISOString() }
           : candidate),
-      notes: current.notes.map((note) => note.folderId === folder.id
-        ? { ...note, folderId: folder.parentId, updatedAt: new Date().toISOString() }
-        : note),
     }))
     if (selectedFolderId === folder.id) setSelectedFolderId(folder.parentId)
+    if (activeNote && isFolderInTrash(
+      { ...workspace, folders: workspace.folders.map((candidate) =>
+        candidate.id === folder.id ? { ...candidate, trashedAt: new Date().toISOString() } : candidate) },
+      activeNote.folderId,
+    )) {
+      setActiveNoteId(liveNotes.find((note) => !isFolderInTrash(
+        { ...workspace, folders: workspace.folders.map((candidate) =>
+          candidate.id === folder.id ? { ...candidate, trashedAt: new Date().toISOString() } : candidate) },
+        note.folderId,
+      ))?.id ?? null)
+    }
+  }
+
+  function restoreNote(note: Note) {
+    const folderIdsToRestore = new Set<string>()
+    let currentFolderId = note.folderId
+    while (currentFolderId) {
+      const folder = workspace.folders.find((candidate) => candidate.id === currentFolderId)
+      if (!folder) break
+      folderIdsToRestore.add(folder.id)
+      currentFolderId = folder.parentId
+    }
+    setWorkspace((current) => ({
+      ...current,
+      folders: current.folders.map((folder) =>
+        folderIdsToRestore.has(folder.id) ? { ...folder, trashedAt: undefined } : folder),
+      notes: current.notes.map((candidate) =>
+        candidate.id === note.id
+          ? { ...candidate, trashedAt: undefined, updatedAt: new Date().toISOString() }
+          : candidate),
+    }))
+  }
+
+  function restoreFolder(folder: Folder) {
+    const parentIdsToRestore = new Set<string>()
+    let currentFolderId: string | null = folder.parentId
+    while (currentFolderId) {
+      const parent = workspace.folders.find((candidate) => candidate.id === currentFolderId)
+      if (!parent) break
+      parentIdsToRestore.add(parent.id)
+      currentFolderId = parent.parentId
+    }
+    parentIdsToRestore.add(folder.id)
+    setWorkspace((current) => ({
+      ...current,
+      folders: current.folders.map((candidate) =>
+        parentIdsToRestore.has(candidate.id) ? { ...candidate, trashedAt: undefined } : candidate),
+    }))
+  }
+
+  async function permanentlyDeleteNote(note: Note) {
+    const confirmed = await confirm({
+      title: 'Delete note permanently?',
+      message: `“${note.title || 'Untitled note'}” cannot be recovered after this.`,
+      confirmLabel: 'Delete permanently',
+      destructive: true,
+    })
+    if (!confirmed) return
+    setWorkspace((current) => ({
+      ...current,
+      notes: current.notes.filter((candidate) => candidate.id !== note.id),
+    }))
+  }
+
+  async function permanentlyDeleteFolder(folder: Folder) {
+    const confirmed = await confirm({
+      title: 'Delete folder permanently?',
+      message: `“${folder.name}”, its subfolders, and its notes cannot be recovered after this.`,
+      confirmLabel: 'Delete permanently',
+      destructive: true,
+    })
+    if (!confirmed) return
+    const folderIds = descendantFolderIds(workspace, folder.id)
+    setWorkspace((current) => ({
+      ...current,
+      folders: current.folders.filter((candidate) => !folderIds.has(candidate.id)),
+      notes: current.notes.filter((candidate) => !candidate.folderId || !folderIds.has(candidate.folderId)),
+    }))
+  }
+
+  async function emptyTrash() {
+    const confirmed = await confirm({
+      title: 'Empty Trash?',
+      message: 'Permanently delete every item in Trash? This cannot be undone.',
+      confirmLabel: 'Empty Trash',
+      destructive: true,
+    })
+    if (!confirmed) return
+    const permanentlyDeletedFolders = new Set<string>()
+    for (const folder of trashedFolders) {
+      for (const id of descendantFolderIds(workspace, folder.id)) permanentlyDeletedFolders.add(id)
+    }
+    setWorkspace((current) => ({
+      ...current,
+      folders: current.folders.filter((folder) => !permanentlyDeletedFolders.has(folder.id)),
+      notes: current.notes.filter((note) =>
+        !note.trashedAt && (!note.folderId || !permanentlyDeletedFolders.has(note.folderId))),
+    }))
   }
 
   function openNote(id: string, recordNavigation = false) {
@@ -774,14 +906,14 @@ export function WorkspaceApp({
   }
 
   function navigateWikiLink(targetTitle: string) {
-    const target = noteByTitle(workspace.notes, targetTitle)
+    const target = noteByTitle(liveNotes, targetTitle)
     if (target) {
       openNote(target.id, true)
       return
     }
     const note = createNote(
       activeNote?.folderId ?? null,
-      uniqueTitle(targetTitle, workspace.notes.map((item) => item.title)),
+      uniqueTitle(targetTitle, liveNotes.map((item) => item.title)),
     )
     setWorkspace((current) => ({ ...current, notes: [...current.notes, note] }))
     if (activeNoteId) setNoteNavigationHistory((current) => [...current, activeNoteId].slice(-30))
@@ -812,12 +944,12 @@ export function WorkspaceApp({
     if (!activeNote || currentWikiQuery === null) return
     const title = pageSearch.trim() || wikiLinkLabel(activeNote.content, cursorPosition).trim()
     if (!title) return
-    const existing = noteByTitle(workspace.notes, title)
+    const existing = noteByTitle(liveNotes, title)
     if (existing) {
       insertWikiLink(existing)
       return
     }
-    const note = createNote(activeNote.folderId, uniqueTitle(title, workspace.notes.map((item) => item.title)))
+    const note = createNote(activeNote.folderId, uniqueTitle(title, liveNotes.map((item) => item.title)))
     const nextWorkspace = { ...workspace, notes: [...workspace.notes, note] }
     setWorkspace(nextWorkspace)
     insertWikiLinkIntoContent(note, cursorPosition)
@@ -927,6 +1059,7 @@ export function WorkspaceApp({
               expandedIds={expandedIds}
               onSelect={(id) => {
                 setSelectedFolderId(id)
+                setMainView('note')
                 setSidebarOpen(false)
               }}
               onToggle={(id) => setExpandedIds((current) => {
@@ -948,6 +1081,16 @@ export function WorkspaceApp({
             setSidebarOpen(false)
           }} title="Connection graph">
             <Network size={17} /> {!railCollapsed && <span>Graph</span>}
+          </button>
+          <button className={`rail-icon-button ${mainView === 'trash' ? 'selected' : ''}`} onClick={() => {
+            setMainView('trash')
+            setSearch('')
+            setMobileNoteOpen(false)
+            setSidebarOpen(false)
+          }} title="Trash">
+            <Trash2 size={17} />
+            {!railCollapsed && <span>Trash</span>}
+            {!railCollapsed && trashCount > 0 && <small>{trashCount}</small>}
           </button>
           <button className="rail-icon-button" onClick={() => setSyncOpen(true)} title="Encrypted cloud sync">
             <Cloud size={17} /> {!railCollapsed && <span>Cloud sync</span>}
@@ -986,13 +1129,21 @@ export function WorkspaceApp({
           </button>
           <div>
             <p className="eyebrow">Your library</p>
-            <h1>{selectedFolderId === undefined
+            <h1>{mainView === 'trash'
+              ? 'Trash'
+              : selectedFolderId === undefined
               ? 'All notes'
-              : workspace.folders.find((folder) => folder.id === selectedFolderId)?.name ?? 'Unfiled'}</h1>
+              : liveFolders.find((folder) => folder.id === selectedFolderId)?.name ?? 'Unfiled'}</h1>
           </div>
-          <button className="icon-button" onClick={addNote} aria-label="Create note">
-            <Plus size={19} />
-          </button>
+          {mainView === 'trash' ? (
+            <button className="icon-button danger-icon" onClick={emptyTrash} aria-label="Empty Trash" disabled={!trashCount}>
+              <Trash2 size={18} />
+            </button>
+          ) : (
+            <button className="icon-button" onClick={addNote} aria-label="Create note">
+              <Plus size={19} />
+            </button>
+          )}
         </header>
         <label className="inline-search">
           <Search size={15} />
@@ -1000,32 +1151,100 @@ export function WorkspaceApp({
           {search && <button onClick={() => setSearch('')} aria-label="Clear filter"><X size={14} /></button>}
         </label>
         <div className="note-list">
-          {visibleNotes.map((note) => (
-            <button
-              key={note.id}
-              className={`note-list-item ${activeNoteId === note.id && mainView === 'note' ? 'active' : ''}`}
-              onClick={() => openNote(note.id)}
-            >
-              <span className="note-list-icon"><FileText size={15} /></span>
-              <span className="note-list-copy">
-                <strong>{note.title || 'Untitled note'}</strong>
-                <span>{notePreview(note.content)}</span>
-                <small>{wordCount(note.content)} words · {relativeDate(note.updatedAt)}</small>
-              </span>
-            </button>
-          ))}
-          {!visibleNotes.length && (
-            <div className="list-empty">
-              <FileText size={24} />
-              <p>{search ? 'No notes match this search.' : 'No notes here yet.'}</p>
-              {!search && <button onClick={addNote}>Create the first one</button>}
-            </div>
+          {mainView === 'trash' ? (
+            <>
+              {visibleTrashedFolders
+                .map((folder) => (
+                  <div className="trash-list-item" key={folder.id}>
+                    <span className="note-list-icon"><FolderOpen size={15} /></span>
+                    <span className="note-list-copy">
+                      <strong>{folder.name}</strong>
+                      <span>Folder</span>
+                      <small>Trashed {relativeDate(folder.trashedAt ?? folder.createdAt)}</small>
+                    </span>
+                    <div className="trash-actions">
+                      <button onClick={() => restoreFolder(folder)} aria-label={`Restore ${folder.name}`} title="Restore">
+                        <RotateCcw size={15} />
+                      </button>
+                      <button onClick={() => permanentlyDeleteFolder(folder)} aria-label={`Delete ${folder.name} permanently`} title="Delete permanently">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              {visibleTrashedNotes
+                .map((note) => (
+                  <div className="trash-list-item" key={note.id}>
+                    <span className="note-list-icon"><FileText size={15} /></span>
+                    <span className="note-list-copy">
+                      <strong>{note.title || 'Untitled note'}</strong>
+                      <span>{notePreview(note.content)}</span>
+                      <small>Trashed {relativeDate(note.trashedAt ?? note.updatedAt)}</small>
+                    </span>
+                    <div className="trash-actions">
+                      <button onClick={() => restoreNote(note)} aria-label={`Restore ${note.title || 'Untitled note'}`} title="Restore">
+                        <RotateCcw size={15} />
+                      </button>
+                      <button onClick={() => permanentlyDeleteNote(note)} aria-label={`Delete ${note.title || 'Untitled note'} permanently`} title="Delete permanently">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              {trashCount > 0 && !visibleTrashedFolders.length && !visibleTrashedNotes.length ? (
+                <div className="list-empty">
+                  <Search size={24} />
+                  <p>No trashed items match this search.</p>
+                </div>
+              ) : null}
+              {!trashCount && (
+                <div className="list-empty">
+                  <Trash2 size={24} />
+                  <p>Trash is empty.</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {visibleNotes.map((note) => (
+                <button
+                  key={note.id}
+                  className={`note-list-item ${activeNoteId === note.id && mainView === 'note' ? 'active' : ''}`}
+                  onClick={() => openNote(note.id)}
+                >
+                  <span className="note-list-icon"><FileText size={15} /></span>
+                  <span className="note-list-copy">
+                    <strong>{note.title || 'Untitled note'}</strong>
+                    <span>{notePreview(note.content)}</span>
+                    <small>{wordCount(note.content)} words · {relativeDate(note.updatedAt)}</small>
+                  </span>
+                </button>
+              ))}
+              {!visibleNotes.length && (
+                <div className="list-empty">
+                  <FileText size={24} />
+                  <p>{search ? 'No notes match this search.' : 'No notes here yet.'}</p>
+                  {!search && <button onClick={addNote}>Create the first one</button>}
+                </div>
+              )}
+            </>
           )}
         </div>
       </section>
 
       <section className="main-pane">
-        {mainView === 'graph' ? (
+        {mainView === 'trash' ? (
+          <div className="workspace-empty trash-empty-state">
+            <div className="empty-mark"><Trash2 size={30} /></div>
+            <h2>Trash</h2>
+            <p>{trashCount
+              ? 'Restore an item from the list, or delete it permanently.'
+              : 'Deleted notes and folders will appear here.'}</p>
+            <button className="secondary-button" onClick={() => setMainView('note')}>
+              Back to notes
+            </button>
+          </div>
+        ) : mainView === 'graph' ? (
           <>
             <header className="main-header graph-header">
               <div className="header-title">
@@ -1044,7 +1263,7 @@ export function WorkspaceApp({
               </div>
             </header>
             <GraphView
-              notes={workspace.notes}
+              notes={liveNotes}
               activeNoteId={activeNoteId}
               localOnly={localGraph}
               onOpenNote={openNote}
@@ -1118,7 +1337,7 @@ export function WorkspaceApp({
                   <FolderOpen size={14} />
                   <select value={activeNote.folderId ?? ''} onChange={moveNote} aria-label="Move note to folder">
                     <option value="">All notes</option>
-                    {workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+                    {liveFolders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
                   </select>
                   <ChevronDown size={13} />
                 </label>
@@ -1334,7 +1553,7 @@ export function WorkspaceApp({
               ))}
               {!visibleNotes.length && <p>No matching notes.</p>}
             </div>
-            <footer><span><CloudOff size={13} /> Local vault</span><span>{workspace.notes.length} notes</span></footer>
+            <footer><span><CloudOff size={13} /> Local vault</span><span>{liveNotes.length} notes</span></footer>
           </div>
         </div>
       )}
@@ -1368,7 +1587,7 @@ export function WorkspaceApp({
         <FolderDialog
           parentName={workspace.folders.find((folder) => folder.id === folderDialogParent)?.name}
           existingNames={workspace.folders
-            .filter((folder) => folder.parentId === folderDialogParent)
+            .filter((folder) => folder.parentId === folderDialogParent && !isFolderInTrash(workspace, folder.id))
             .map((folder) => folder.name)}
           onCreate={createFolderFromDialog}
           onClose={() => setFolderDialogParent(undefined)}
@@ -1383,6 +1602,21 @@ export function WorkspaceApp({
       )}
     </main>
   )
+}
+
+function descendantFolderIds(workspace: Workspace, rootId: string): Set<string> {
+  const ids = new Set([rootId])
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const folder of workspace.folders) {
+      if (folder.parentId && ids.has(folder.parentId) && !ids.has(folder.id)) {
+        ids.add(folder.id)
+        changed = true
+      }
+    }
+  }
+  return ids
 }
 
 function notePreview(content: string) {

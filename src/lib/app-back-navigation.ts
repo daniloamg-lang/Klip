@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
+import { useAppAlert } from '../components/AppAlertContext'
 
-type BackAction = () => boolean
+type BackAction = () => boolean | Promise<boolean>
 
 interface BackNavigationOptions {
   onBack: BackAction
@@ -21,6 +22,8 @@ export function useAppBackNavigation({
   exitMessage = 'Exit Klip?',
 }: BackNavigationOptions) {
   const onBackRef = useRef(onBack)
+  const handlingPopState = useRef(false)
+  const { confirm } = useAppAlert()
 
   useEffect(() => {
     onBackRef.current = onBack
@@ -29,20 +32,31 @@ export function useAppBackNavigation({
   useEffect(() => {
     if (!window.history.state?.[guardKey]) pushGuard()
 
-    const handlePopState = () => {
-      if (onBackRef.current()) {
+    const handlePopState = async () => {
+      if (handlingPopState.current) return
+      handlingPopState.current = true
+
+      if (await onBackRef.current()) {
         pushGuard()
+        handlingPopState.current = false
         return
       }
 
-      if (window.confirm(exitMessage)) {
+      const shouldExit = await confirm({
+        title: 'Exit Klip?',
+        message: exitMessage,
+        confirmLabel: 'Exit',
+        cancelLabel: 'Stay',
+      })
+      if (shouldExit) {
         window.history.back()
       } else {
         pushGuard()
       }
+      handlingPopState.current = false
     }
 
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [exitMessage])
+  }, [confirm, exitMessage])
 }

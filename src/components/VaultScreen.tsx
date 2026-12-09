@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { Cloud, Eye, EyeOff, Fingerprint, KeyRound, LockKeyhole, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Brand } from './Brand'
+import { useAppAlert } from './AppAlertContext'
 import { fetchCloudWorkspace, replaceCloudWorkspace, saveCloudWorkspace } from '../lib/cloud-sync'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { useAppBackNavigation } from '../lib/app-back-navigation'
@@ -44,6 +45,7 @@ type Stage =
   | 'show-recovery'
 
 export function VaultScreen({ onUnlocked }: VaultScreenProps) {
+  const { confirm } = useAppAlert()
   const [stage, setStage] = useState<Stage>('loading')
   const [session, setSession] = useState<Session | null>(null)
   const [factorId, setFactorId] = useState<string | null>(null)
@@ -68,13 +70,19 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
   const [busy, setBusy] = useState(false)
 
   useAppBackNavigation({
-    onBack: () => {
+    onBack: async () => {
       if (stage === 'recovery' || stage === 'replace') {
         setStage('passphrase')
         return true
       }
       if (stage === 'show-recovery') {
-        if (!window.confirm('Go back without confirming that you saved the recovery key?')) {
+        const confirmed = await confirm({
+          title: 'Leave recovery key screen?',
+          message: 'Go back without confirming that you saved the recovery key?',
+          confirmLabel: 'Go back',
+          cancelLabel: 'Stay here',
+        })
+        if (!confirmed) {
           return true
         }
         setPendingUnlock(null)
