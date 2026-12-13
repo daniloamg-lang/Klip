@@ -23,6 +23,8 @@ import {
   vaultSalt,
 } from '../lib/vault'
 
+const productionUrl = 'https://daniloamg-lang.github.io/Klip/'
+
 export interface CloudVault {
   userId: string
   revision: number
@@ -37,6 +39,10 @@ interface VaultScreenProps {
 type Stage =
   | 'loading'
   | 'sign-in'
+  | 'forgot-password'
+  | 'reset-sent'
+  | 'reset-password'
+  | 'mfa-recovery'
   | 'mfa-enroll'
   | 'mfa-challenge'
   | 'passphrase'
@@ -75,6 +81,10 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
         setStage('passphrase')
         return true
       }
+      if (stage === 'forgot-password' || stage === 'reset-sent') {
+        setStage('sign-in')
+        return true
+      }
       if (stage === 'show-recovery') {
         const confirmed = await confirm({
           title: 'Leave recovery key screen?',
@@ -107,7 +117,12 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
         if (sessionError) throw sessionError
         if (data.session) {
           setSession(data.session)
-          await inspectSession()
+          const recovery = new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery'
+          if (recovery) {
+            await preparePasswordRecovery()
+          } else {
+            await inspectSession()
+          }
         } else {
           setStage('sign-in')
         }
@@ -155,6 +170,23 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
     setStage('mfa-enroll')
   }
 
+  async function preparePasswordRecovery() {
+    if (!supabase) return
+    const { data, error: factorsError } = await supabase.auth.mfa.listFactors()
+    if (factorsError) throw factorsError
+    const verified = data.totp.find((factor) => factor.status === 'verified')
+    if (!verified) {
+      await supabase.auth.signOut()
+      setSession(null)
+      setFactorId(null)
+      setStage('sign-in')
+      setError('This account has no verified authenticator. An administrator must recover the account before its password can be reset.')
+      return
+    }
+    setFactorId(verified.id)
+    setStage('mfa-recovery')
+  }
+
   async function signIn(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
@@ -177,6 +209,53 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
     }
   }
 
+  async function requestPasswordReset(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    setBusy(true)
+    setError('')
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: productionUrl,
+      })
+      if (resetError) throw resetError
+      setStage('reset-sent')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not send the recovery email.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resetAccountPassword(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    if (password.length < 8 || password !== confirmation) {
+      setError('Choose and confirm a new password of at least 8 characters.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+      if (assuranceError) throw assuranceError
+      if (assurance.currentLevel !== 'aal2') {
+        await preparePasswordRecovery()
+        return
+      }
+      const { error: updateError } = await supabase.auth.updateUser({ password })
+      if (updateError) throw updateError
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+      setPassword('')
+      setConfirmation('')
+      await inspectSession()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update the account password.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function verifyTotp(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
@@ -193,7 +272,11 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
         code: code.replace(/\s/g, ''),
       })
       if (verifyError) throw verifyError
-      await inspectSession()
+      if (stage === 'mfa-recovery') {
+        setStage('reset-password')
+      } else {
+        await inspectSession()
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not verify the authentication code.')
     } finally {
@@ -441,6 +524,9 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
         <h1>
           {stage === 'passphrase'
             ? passphraseTitle
+            : stage === 'forgot-password' ? 'Reset your password'
+            : stage === 'reset-sent' ? 'Check your email'
+            : stage === 'reset-password' ? 'Choose a new password'
             : stage === 'recovery' ? 'Recover your vault'
             : stage === 'replace' ? 'Create a new vault'
             : stage === 'show-recovery' ? 'Your recovery key'
@@ -451,6 +537,12 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
             ? remote
               ? 'Authenticate with your vault passphrase to open your synchronized notes.'
               : 'Enter your passphrase to decrypt this device’s vault and enable cloud sync.'
+            : stage === 'forgot-password'
+              ? 'We’ll send a recovery link for your Klip account to this email address.'
+            : stage === 'reset-sent'
+              ? `A recovery link was requested for ${email.trim()}. Open it from the same device and browser where you want to continue.`
+            : stage === 'reset-password'
+              ? 'Set a new password for your Klip account. Your encrypted vault passphrase is separate and will not change.'
             : stage === 'recovery'
               ? 'Enter the one-time recovery key saved in your password manager.'
             : stage === 'replace'
@@ -462,7 +554,9 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
             : stage.startsWith('mfa')
               ? stage === 'mfa-enroll'
                 ? 'Scan this code with your authenticator, then enter the temporary code.'
-                : 'Enter the six-digit code from your authenticator.'
+                : stage === 'mfa-recovery'
+                  ? 'Verify your enrolled authenticator before changing your Klip account password.'
+                  : 'Enter the six-digit code from your authenticator.'
               : 'Sign in with the email and password from Klip’s private Supabase account—not your Supabase dashboard credentials.'}
         </p>
 
@@ -471,10 +565,37 @@ export function VaultScreen({ onUnlocked }: VaultScreenProps) {
             <label>Email<input autoFocus type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             <button className="primary-button vault-submit" disabled={busy}>{busy ? 'Signing in…' : 'Continue'}</button>
+            <button type="button" className="vault-text-button" onClick={() => {
+              setError('')
+              setStage('forgot-password')
+            }}>Forgot your password?</button>
           </form>
         )}
 
-        {(stage === 'mfa-enroll' || stage === 'mfa-challenge') && (
+        {stage === 'forgot-password' && (
+          <form onSubmit={requestPasswordReset}>
+            <label>Email<input autoFocus type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+            <button className="primary-button vault-submit" disabled={busy}>{busy ? 'Sending…' : 'Send recovery link'}</button>
+            <button type="button" className="vault-text-button" onClick={() => setStage('sign-in')}>Back to sign in</button>
+          </form>
+        )}
+
+        {stage === 'reset-sent' && (
+          <div className="vault-recovery-actions">
+            <button type="button" onClick={() => setStage('forgot-password')}>Send another email</button>
+            <button type="button" onClick={() => setStage('sign-in')}>Back to sign in</button>
+          </div>
+        )}
+
+        {stage === 'reset-password' && (
+          <form onSubmit={resetAccountPassword}>
+            <label>New account password<input autoFocus type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+            <label>Confirm new password<input type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
+            <button className="primary-button vault-submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
+          </form>
+        )}
+
+        {(stage === 'mfa-enroll' || stage === 'mfa-challenge' || stage === 'mfa-recovery') && (
           <>
             {pendingFactor?.qrCode && <img className="sync-qr" src={pendingFactor.qrCode} alt="Authenticator QR code" />}
             {pendingFactor?.secret && <details className="manual-secret"><summary>Cannot scan the code?</summary><code>{pendingFactor.secret}</code></details>}

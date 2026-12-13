@@ -946,6 +946,17 @@ kbd {
   font-weight: 600;
 }
 
+.folder-row.drop-enabled {
+  outline: 1px dashed transparent;
+  outline-offset: -2px;
+}
+
+.folder-row.drop-target {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 .folder-row.top-level {
   gap: 9px;
   padding: 0 9px;
@@ -1179,6 +1190,14 @@ kbd {
 
 .note-list-item:hover {
   background: var(--surface-2);
+}
+
+.note-list-item[draggable='true'] {
+  cursor: grab;
+}
+
+.note-list-item[draggable='true']:active {
+  cursor: grabbing;
 }
 
 .note-list-item.active {

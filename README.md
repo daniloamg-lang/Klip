@@ -67,9 +67,10 @@ The included GitHub Actions workflow publishes `dist` to GitHub Pages. Enable **
 ## Supabase configuration
 
 Reuse the same Supabase project and single administrator account as Escriva, or create a separate
-project. In Supabase Authentication settings, disable public signups and add
-`https://daniloamg-lang.github.io/Klip/` to the allowed redirect URLs. Configure the repository's
-GitHub Actions variables:
+project. In Supabase Authentication URL configuration, disable public signups and add
+`https://daniloamg-lang.github.io/Klip/` to the allowed redirect URLs. Account recovery emails
+always return to this production URL and require the enrolled TOTP authenticator before a new
+password can be set. Configure the repository's GitHub Actions variables:
 
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`

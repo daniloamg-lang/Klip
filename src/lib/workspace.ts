@@ -40,3 +40,25 @@ export function uniqueTitle(baseTitle: string, titles: string[]): string {
   while (existing.has(`${baseTitle} ${number}`.toLocaleLowerCase())) number += 1
   return `${baseTitle} ${number}`
 }
+
+export function moveNoteToFolder(
+  workspace: Workspace,
+  noteId: string,
+  folderId: string | null,
+  updatedAt = new Date().toISOString(),
+): Workspace {
+  const note = workspace.notes.find((candidate) => candidate.id === noteId)
+  if (!note || note.trashedAt || note.folderId === folderId) return workspace
+  if (folderId && (
+    !workspace.folders.some((folder) => folder.id === folderId) ||
+    isFolderInTrash(workspace, folderId)
+  )) return workspace
+
+  return {
+    ...workspace,
+    notes: workspace.notes.map((candidate) =>
+      candidate.id === noteId
+        ? { ...candidate, folderId, updatedAt }
+        : candidate),
+  }
+}

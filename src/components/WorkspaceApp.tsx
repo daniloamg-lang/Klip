@@ -60,7 +60,7 @@ import {
 } from '../lib/links'
 import { useTheme } from '../lib/theme'
 import { decryptCloudWorkspace, replaceVault, saveVault, sealWorkspace } from '../lib/vault'
-import { activeFolders, activeNotes, isFolderInTrash, sortedNotes, uniqueTitle } from '../lib/workspace'
+import { activeFolders, activeNotes, isFolderInTrash, moveNoteToFolder, sortedNotes, uniqueTitle } from '../lib/workspace'
 import { restoredFromRevision, withRevision } from '../lib/history'
 import { useAppBackNavigation } from '../lib/app-back-navigation'
 import {
@@ -226,6 +226,7 @@ export function WorkspaceApp({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [mobileNoteOpen, setMobileNoteOpen] = useState(false)
+  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null)
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'syncing' | 'error'>('saved')
   const [saveError, setSaveError] = useState('')
@@ -1014,13 +1015,15 @@ export function WorkspaceApp({
     setSelection(null)
   }
 
+  function moveNoteToDestination(noteId: string, folderId: string | null) {
+    const nextWorkspace = moveNoteToFolder(workspace, noteId, folderId)
+    setDraggingNoteId(null)
+    if (nextWorkspace !== workspace) setWorkspace(nextWorkspace)
+  }
+
   function moveNote(event: ChangeEvent<HTMLSelectElement>) {
     if (!activeNote) return
-    updateNote(activeNote.id, (note) => ({
-      ...note,
-      folderId: event.target.value || null,
-      updatedAt: new Date().toISOString(),
-    }))
+    moveNoteToDestination(activeNote.id, event.target.value || null)
   }
 
   return (
@@ -1070,6 +1073,8 @@ export function WorkspaceApp({
               })}
               onAddChild={addFolder}
               onDelete={removeFolder}
+              onMoveNote={moveNoteToDestination}
+              draggingNoteId={draggingNoteId}
             />
           </>
         )}
@@ -1211,6 +1216,15 @@ export function WorkspaceApp({
                   key={note.id}
                   className={`note-list-item ${activeNoteId === note.id && mainView === 'note' ? 'active' : ''}`}
                   onClick={() => openNote(note.id)}
+                  draggable
+                  onDragStart={(event) => {
+                    setDraggingNoteId(note.id)
+                    event.dataTransfer.effectAllowed = 'move'
+                    event.dataTransfer.setData('application/x-klip-note-id', note.id)
+                    event.dataTransfer.setData('text/plain', note.id)
+                  }}
+                  onDragEnd={() => setDraggingNoteId(null)}
+                  title="Drag this note into a folder"
                 >
                   <span className="note-list-icon"><FileText size={15} /></span>
                   <span className="note-list-copy">
