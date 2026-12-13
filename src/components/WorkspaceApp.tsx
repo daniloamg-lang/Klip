@@ -21,6 +21,7 @@ import {
   List,
   ListOrdered,
   LockKeyhole,
+  LogOut,
   Menu,
   Moon,
   Network,
@@ -1026,6 +1027,23 @@ export function WorkspaceApp({
     moveNoteToDestination(activeNote.id, event.target.value || null)
   }
 
+  async function signOutAccount() {
+    if (!supabase) return
+    const confirmed = await confirm({
+      title: 'Sign out of Klip?',
+      message: 'Your encrypted notes stay saved on this device, but you will need the account password and authenticator to sync again.',
+      confirmLabel: 'Sign out and lock',
+    })
+    if (!confirmed) return
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      setSaveState('error')
+      setSaveError(error.message)
+      return
+    }
+    onLock()
+  }
+
   return (
     <main className={`workspace-shell ${railCollapsed ? 'rail-collapsed' : ''} ${mobileNoteOpen ? 'mobile-note-open' : ''}`}>
       {sidebarOpen && (
@@ -1112,6 +1130,12 @@ export function WorkspaceApp({
             <LockKeyhole size={17} />
             {!railCollapsed && <span>Lock vault</span>}
           </button>
+          {cloudVault && (
+            <button className="rail-icon-button" onClick={() => void signOutAccount()} title="Sign out of account">
+              <LogOut size={17} />
+              {!railCollapsed && <span>Sign out</span>}
+            </button>
+          )}
           {!railCollapsed && (
             <div className={`save-indicator ${saveState}`}>
               <span />
