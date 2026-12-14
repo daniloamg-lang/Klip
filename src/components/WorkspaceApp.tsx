@@ -34,6 +34,7 @@ import {
   Sun,
   Trash2,
   RotateCcw,
+  UserRound,
   Underline,
   Undo2,
   X,
@@ -45,6 +46,7 @@ import { FolderDialog } from './FolderDialog'
 import { HistoryDialog } from './HistoryDialog'
 import { GraphView } from './GraphView'
 import { SyncDialog } from './SyncDialog'
+import { ProfileDialog } from './ProfileDialog'
 import type { CloudVault } from './VaultScreen'
 import { fetchCloudWorkspace, saveCloudWorkspace } from '../lib/cloud-sync'
 import { supabase } from '../lib/supabase'
@@ -223,6 +225,7 @@ export function WorkspaceApp({
   const [editorMode, setEditorMode] = useState<EditorMode>('write')
   const [localGraph, setLocalGraph] = useState(false)
   const [syncOpen, setSyncOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [folderDialogParent, setFolderDialogParent] = useState<string | null | undefined>(undefined)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -284,6 +287,10 @@ export function WorkspaceApp({
       }
       if (syncOpen) {
         setSyncOpen(false)
+        return true
+      }
+      if (profileOpen) {
+        setProfileOpen(false)
         return true
       }
       if (searchOpen) {
@@ -487,6 +494,8 @@ export function WorkspaceApp({
         setSidebarOpen(false)
         setFolderDialogParent(undefined)
         setHistoryOpen(false)
+        setSyncOpen(false)
+        setProfileOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -1118,6 +1127,11 @@ export function WorkspaceApp({
           <button className="rail-icon-button" onClick={() => setSyncOpen(true)} title="Encrypted cloud sync">
             <Cloud size={17} /> {!railCollapsed && <span>Cloud sync</span>}
           </button>
+          {cloudVault && (
+            <button className="rail-icon-button" onClick={() => setProfileOpen(true)} title="Profile settings">
+              <UserRound size={17} /> {!railCollapsed && <span>Profile</span>}
+            </button>
+          )}
           <button className="rail-icon-button" onClick={toggleTheme} title="Toggle color theme">
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             {!railCollapsed && <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>}
@@ -1601,6 +1615,7 @@ export function WorkspaceApp({
           onClose={() => setSyncOpen(false)}
         />
       )}
+      {profileOpen && <ProfileDialog onClose={() => setProfileOpen(false)} />}
       {pendingUrl && (
         <LinkDialog
           title={`Add URL for “${pendingUrl.label}”`}
