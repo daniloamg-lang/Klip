@@ -348,6 +348,11 @@ button {
   background: color-mix(in srgb, #aa493a 12%, transparent);
 }
 
+.app-alert-icon.success {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
 .app-alert h2 {
   margin: 0;
   font-family: var(--serif);
@@ -668,6 +673,25 @@ button {
 .profile-password-form {
   padding-top: 18px;
   border-top: 1px solid var(--line);
+}
+
+.password-match-status {
+  min-height: 14px;
+  margin: -7px 0 -4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.password-match-status.matched {
+  color: var(--green);
+}
+
+.password-match-status.mismatch {
+  color: #bd4e3d;
+}
+
+.profile-password-form label:has(input[aria-invalid='true']) input {
+  border-color: color-mix(in srgb, #bd4e3d 65%, var(--line));
 }
 
 .profile-section-heading {

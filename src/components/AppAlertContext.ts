@@ -4,8 +4,9 @@ export interface ConfirmOptions {
   title: string
   message: string
   confirmLabel?: string
-  cancelLabel?: string
+  cancelLabel?: string | null
   destructive?: boolean
+  success?: boolean
 }
 
 export interface AppAlertContextValue {

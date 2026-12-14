@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { TriangleAlert } from 'lucide-react'
+import { CircleCheck, TriangleAlert } from 'lucide-react'
 import { AppAlertContext, type ConfirmOptions } from './AppAlertContext'
 
 interface AlertRequest extends ConfirmOptions {
@@ -77,15 +77,17 @@ function AppAlert({
         aria-labelledby={titleId}
         aria-describedby={messageId}
       >
-        <div className={`app-alert-icon ${request.destructive ? 'destructive' : ''}`}>
-          <TriangleAlert size={23} />
+        <div className={`app-alert-icon ${request.destructive ? 'destructive' : request.success ? 'success' : ''}`}>
+          {request.success ? <CircleCheck size={23} /> : <TriangleAlert size={23} />}
         </div>
         <h2 id={titleId}>{request.title}</h2>
         <p id={messageId}>{request.message}</p>
         <div className="app-alert-actions">
-          <button type="button" className="secondary-button" onClick={() => onRespond(false)}>
-            {request.cancelLabel ?? 'Cancel'}
-          </button>
+          {request.cancelLabel !== null && (
+            <button type="button" className="secondary-button" onClick={() => onRespond(false)}>
+              {request.cancelLabel ?? 'Cancel'}
+            </button>
+          )}
           <button
             ref={confirmButtonRef}
             type="button"

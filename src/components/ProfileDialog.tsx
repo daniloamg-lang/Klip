@@ -1,18 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { KeyRound, ShieldCheck, UserRound, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { useAppAlert } from './AppAlertContext'
 
 interface ProfileDialogProps {
   onClose: () => void
 }
 
 export function ProfileDialog({ onClose }: ProfileDialogProps) {
+  const { confirm } = useAppAlert()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
+  const passwordsMatch = password.length > 0 && password === confirmation
+  const showPasswordMismatch = confirmation.length > 0 && !passwordsMatch
 
   useEffect(() => {
     if (!supabase) return
@@ -29,7 +32,6 @@ export function ProfileDialog({ onClose }: ProfileDialogProps) {
     event.preventDefault()
     if (!supabase) return
     setError('')
-    setSuccess('')
     if (password.length < 8 || password !== confirmation) {
       setError('Choose and confirm a new password of at least 8 characters.')
       return
@@ -46,7 +48,14 @@ export function ProfileDialog({ onClose }: ProfileDialogProps) {
       if (updateError) throw updateError
       setPassword('')
       setConfirmation('')
-      setSuccess('Your account password was updated.')
+      await confirm({
+        title: 'Password updated',
+        message: 'Your Klip account password was changed successfully. Your encrypted vault passphrase was not changed.',
+        confirmLabel: 'Done',
+        cancelLabel: null,
+        success: true,
+      })
+      onClose()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update the account password.')
     } finally {
@@ -100,15 +109,23 @@ export function ProfileDialog({ onClose }: ProfileDialogProps) {
               required
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
+              aria-invalid={showPasswordMismatch}
+              aria-describedby="password-match-status"
             />
           </label>
-          <button className="primary-button vault-submit" disabled={busy || !email}>
+          <p
+            id="password-match-status"
+            className={`password-match-status ${passwordsMatch ? 'matched' : showPasswordMismatch ? 'mismatch' : ''}`}
+            aria-live="polite"
+          >
+            {passwordsMatch ? 'Passwords match' : showPasswordMismatch ? 'Passwords do not match' : ''}
+          </p>
+          <button className="primary-button vault-submit" disabled={busy || !email || !passwordsMatch}>
             {busy ? 'Updating…' : 'Update password'}
           </button>
         </form>
 
         {error && <p className="form-error" role="alert">{error}</p>}
-        {success && <p className="sync-success" role="status">{success}</p>}
         <p className="sync-note"><ShieldCheck size={13} /> Password changes require your verified authenticator session.</p>
       </section>
     </div>
