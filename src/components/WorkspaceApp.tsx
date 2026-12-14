@@ -48,7 +48,7 @@ import { GraphView } from './GraphView'
 import { SyncDialog } from './SyncDialog'
 import { ProfileDialog } from './ProfileDialog'
 import type { CloudVault } from './VaultScreen'
-import { fetchCloudWorkspace, saveCloudWorkspace } from '../lib/cloud-sync'
+import { fetchCloudWorkspace, fetchCloudWorkspaceRevision, saveCloudWorkspace } from '../lib/cloud-sync'
 import { supabase } from '../lib/supabase'
 import {
   incomingNotes,
@@ -453,6 +453,8 @@ export function WorkspaceApp({
         return
       }
       try {
+        const remoteRevision = await fetchCloudWorkspaceRevision(client)
+        if (remoteRevision === null || remoteRevision <= cloudRevision.current) return
         const remote = await fetchCloudWorkspace(client)
         if (!remote || remote.revision <= cloudRevision.current) return
         const nextWorkspace = await decryptCloudWorkspace(

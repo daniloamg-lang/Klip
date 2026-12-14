@@ -17,6 +17,15 @@ export async function fetchCloudWorkspace(client: SupabaseClient): Promise<Cloud
   return data as CloudSnapshot | null
 }
 
+export async function fetchCloudWorkspaceRevision(client: SupabaseClient): Promise<number | null> {
+  const { data, error } = await client
+    .from('klip_workspace_state')
+    .select('revision')
+    .maybeSingle()
+  if (error) throw error
+  return typeof data?.revision === 'number' ? data.revision : null
+}
+
 export async function saveCloudWorkspace(
   client: SupabaseClient,
   envelope: EncryptedWorkspaceEnvelope,
